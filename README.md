@@ -68,9 +68,13 @@ maupun perangkat mobile.
   dan logo toko.
 - Pembuatan **PIN pemulihan 6 digit** saat registrasi (disimpan sebagai hash
   `bcrypt`, dilengkapi pembatasan percobaan dan masa lockout).
-- Login dengan email dan password.
-- Lupa password melalui verifikasi PIN pemulihan.
+- Login dengan email dan password melalui route server yang membatasi percobaan
+  per kombinasi IP + email (lihat [Proteksi percobaan auth](#proteksi-percobaan-auth)).
+- Lupa password melalui verifikasi PIN pemulihan (3× salah → akun terkunci 15 menit).
+- Ganti PIN pemulihan hanya dari perangkat yang masih login; jalur "email + nama
+  lengkap" sudah dihapus karena bisa dipakai mengambil alih akun.
 - Ganti password dari halaman pengaturan (password lama atau PIN pemulihan).
+- Password baru minimal 8 karakter dan ditolak bila ada di daftar password umum.
 - Halaman **Welcome/Onboarding** saat aplikasi pertama kali dibuka.
 
 ### 🏪 Multi-Toko / Cabang
@@ -444,6 +448,16 @@ Buat file `.env.local` di root project (`my-pos/`) dengan isi:
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 
+# Wajib untuk endpoint reset akun & rate limit login — HANYA di server.
+# Jangan pernah memakai prefix NEXT_PUBLIC_ pada kunci ini.
+SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
+
+# Opsional — aktifkan tombol "Reset dengan Bantuan Developer / CS" di halaman
+# lupa password. Isi nilai yang sama di server (PIN_RESET_SUPPORT_CODE) dan
+# jangan dibagikan ke pengguna.
+NEXT_PUBLIC_ENABLE_PIN_SUPPORT_RESET=false
+PIN_RESET_SUPPORT_CODE=
+
 # Schema default untuk aplikasi dan pilihan awal Seed Data
 # Gunakan public untuk production atau dev untuk development.
 NEXT_PUBLIC_SUPABASE_SCHEMA=dev
@@ -463,6 +477,9 @@ NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Ya | URL project Supabase |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Ya | Anon/public key Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | Ya (server) | Kunci service role untuk endpoint reset akun dan tabel `auth_throttles`. Hanya dibaca di route API — jangan diberi prefix `NEXT_PUBLIC_`. |
+| `PIN_RESET_SUPPORT_CODE` | Tidak | Kode rahasia untuk reset PIN oleh developer/CS. Bila kosong, tombol reset CS selalu ditolak. |
+| `NEXT_PUBLIC_ENABLE_PIN_SUPPORT_RESET` | Tidak | `true` untuk menampilkan tombol reset PIN oleh developer/CS di halaman lupa password. |
 | `NEXT_PUBLIC_SUPABASE_SCHEMA` | Tidak | Schema default aplikasi dan pilihan awal Seed Data: `public` atau `dev`. Default: `public`. |
 | `NEXT_PUBLIC_ENABLE_SEED_DATA` | Tidak | `true` untuk menampilkan menu seed data di production |
 | `NEXT_PUBLIC_SITE_URL` | Tidak | URL publik situs. Default: `http://localhost:3000` (dev) dan `https://www.superpos.web.id` (production). Isi hanya jika memakai domain lain. |
@@ -484,7 +501,13 @@ NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=
      ADD COLUMN IF NOT EXISTS pin_locked_until timestamptz;
    ```
 
-4. Aktifkan **Row Level Security (RLS)** pada seluruh tabel dan buat policy yang
+4. Jalankan migrasi proteksi percobaan auth dengan membuka
+   [`src/blueprint/auth-guard.sql`](./src/blueprint/auth-guard.sql) di Supabase
+   SQL Editor. Migrasi ini membuat tabel `auth_throttles` (RLS aktif, hanya
+   `service_role` yang bisa menulis) serta dua RPC atomik: `bump_auth_throttle`
+   dan `bump_pin_attempt`.
+
+5. Aktifkan **Row Level Security (RLS)** pada seluruh tabel dan buat policy yang
    membatasi data berdasarkan `auth.uid()` / `user_id` toko. Ini sangat penting
    karena aplikasi mengakses Supabase langsung dari browser menggunakan anon key.
   Untuk policy harga produk, jalankan `src/blueprint/product-prices-rls.sql`

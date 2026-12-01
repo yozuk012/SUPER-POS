@@ -1,12 +1,26 @@
+// src/hooks/auth/useRegisterForm.js
 'use client';
 
 import { useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { markOnboardingCompleted } from '@/lib/onboarding';
-import { PHONE_REGEX, getSafeTextError, getEmailError, getPasswordError } from '@/lib/authValidation';
+import {
+  PHONE_REGEX,
+  getEmailError,
+  getNewPasswordError,
+  getRecoveryPinError,
+  getSafeTextError,
+} from '@/lib/authValidation';
 import { registerAccount, removeMainStoreSuffix } from '@/services/auth/registration';
 import { useAuth } from './useAuth';
 
+// Fungsi: membatasi input PIN menjadi 6 digit angka.
+const onlyDigits = (value) => value.replace(/\D/g, '').slice(0, 6);
+
+/**
+ * Dua tahap registrasi: (1) validasi data akun, (2) pembuatan PIN pemulihan.
+ * Akun baru hanya dibuat pada tahap 2 agar data setengah jadi tidak tersimpan.
+ */
 export function useRegisterForm() {
   const router = useRouter();
   const { refreshMerchant } = useAuth();
@@ -23,12 +37,9 @@ export function useRegisterForm() {
   const [pinError, setPinError] = useState(null);
   const [isSettingPin, setIsSettingPin] = useState(false);
 
-  // ==========================================
-  // 🔥 FIELD-LEVEL VALIDATION (computed, realtime)
-  // ==========================================
+  // Fungsi: error per field yang dihitung ulang setiap kali isian berubah.
   const regFieldErrors = useMemo(() => {
     const errors = {};
-
     const fullNameError = getSafeTextError(regFormData.fullName, 'Nama lengkap');
     const storeNameError = getSafeTextError(regFormData.storeName, 'Nama toko');
     if (fullNameError) errors.fullName = fullNameError;
@@ -38,40 +49,29 @@ export function useRegisterForm() {
       const emailError = getEmailError(regFormData.email);
       if (emailError) errors.email = emailError;
     }
-
-    // Phone — hanya cek format kalau sudah ada isinya
     if (regFormData.phone && !PHONE_REGEX.test(regFormData.phone.trim())) {
       errors.phone = 'Format nomor telepon tidak valid (8-16 digit angka)';
     }
-
-    // Password — minimal 6 karakter
-    if (regFormData.password && regFormData.password.length < 6) {
-      errors.password = 'Password minimal 6 karakter';
-    }
     if (regFormData.password) {
-      const passwordError = getPasswordError(regFormData.password);
-      if (passwordError && passwordError !== 'Password wajib diisi') errors.password = passwordError;
+      const passwordError = getNewPasswordError(regFormData.password);
+      if (passwordError) errors.password = passwordError;
     }
-
-    // Konfirmasi password — hanya muncul saat field konfirmasi sudah diisi
     if (regFormData.confirmPassword && regFormData.password !== regFormData.confirmPassword) {
       errors.confirmPassword = 'Konfirmasi password tidak cocok';
     }
-
     return errors;
   }, [regFormData]);
 
   const hasFieldErrors = Object.keys(regFieldErrors).length > 0;
 
-  // ==========================================
-  // HANDLERS
-  // ==========================================
+  // Fungsi: memperbarui isian form dan membersihkan pesan error lama.
   const handleRegChange = useCallback((e) => {
     const { name, value } = e.target;
     setRegFormData((prev) => ({ ...prev, [name]: value }));
     setRegError(null);
   }, []);
 
+  // Fungsi: memvalidasi logo (maksimal 2MB dan harus berupa gambar).
   const handleRegFileChange = useCallback((e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -82,31 +82,25 @@ export function useRegisterForm() {
     setRegError(null);
   }, []);
 
+  // Fungsi: memperbarui isian PIN dan mengosongkan error.
   const handlePinChange = useCallback((e) => {
     const { name, value } = e.target;
-    const sanitizedValue = name === 'pin' || name === 'confirmPin'
-      ? value.replace(/\D/g, '').slice(0, 6)
-      : value;
-    setPinData((prev) => ({ ...prev, [name]: sanitizedValue }));
+    setPinData((prev) => ({ ...prev, [name]: onlyDigits(value) }));
     setPinError(null);
   }, []);
 
-  // ==========================================
-  // STEP 1: Validasi data akun tanpa menyimpan
-  // ==========================================
+  // Fungsi: tahap 1 — memastikan seluruh data akun valid sebelum lanjut ke PIN.
   const submitRegister = useCallback((e) => {
-    if (e) e.preventDefault();
+    e?.preventDefault();
     setRegError(null);
 
-    if (hasFieldErrors) {
-      // Ambil error pertama sebagai banner (opsional)
-      const firstError = Object.values(regFieldErrors)[0];
+    const firstError = Object.values(regFieldErrors)[0];
+    if (firstError) {
       setRegError(firstError);
       return;
     }
 
     try {
-      // --- Validasi required ---
       if (!regFormData.fullName.trim()) throw new Error('Nama lengkap wajib diisi');
       if (!regFormData.email.trim()) throw new Error('Email wajib diisi');
       if (!regFormData.phone.trim()) throw new Error('Nomor telepon wajib diisi');
@@ -114,53 +108,34 @@ export function useRegisterForm() {
       if (!regFormData.password) throw new Error('Password wajib diisi');
       if (!regFormData.confirmPassword) throw new Error('Konfirmasi password wajib diisi');
 
-      const fullNameError = getSafeTextError(regFormData.fullName, 'Nama lengkap');
-      const storeNameError = getSafeTextError(regFormData.storeName, 'Nama toko');
-      if (fullNameError) throw new Error(fullNameError);
-      if (storeNameError) throw new Error(storeNameError);
-
-      // --- Validasi format (redundant dengan fieldErrors, tapi biar aman) ---
       const emailError = getEmailError(regFormData.email);
       if (emailError) throw new Error(emailError);
       if (!PHONE_REGEX.test(regFormData.phone.trim())) {
         throw new Error('Format nomor telepon tidak valid (8-16 digit angka)');
       }
-      if (regFormData.password.length < 6) {
-        throw new Error('Password minimal 6 karakter');
-      }
-      const passwordError = getPasswordError(regFormData.password);
+      const passwordError = getNewPasswordError(regFormData.password);
       if (passwordError) throw new Error(passwordError);
       if (regFormData.password !== regFormData.confirmPassword) {
         throw new Error('Konfirmasi password tidak cocok');
       }
-
-      const storeBaseName = removeMainStoreSuffix(regFormData.storeName);
-      if (!storeBaseName) throw new Error('Nama toko wajib diisi');
+      if (!removeMainStoreSuffix(regFormData.storeName)) throw new Error('Nama toko wajib diisi');
 
       setRegisterStep('pin-setup');
     } catch (err) {
       setRegError(err.message);
     }
-  }, [regFormData, regFieldErrors, hasFieldErrors]);
+  }, [regFormData, regFieldErrors]);
 
-  // ==========================================
-  // STEP 2: Validasi PIN dan simpan pendaftaran
-  // ==========================================
+  // Fungsi: tahap 2 — validasi PIN lalu buat akun, profil merchant, dan cabang utama.
   const submitRecoveryPin = useCallback(async (e) => {
-    if (e) e.preventDefault();
+    e?.preventDefault();
     if (registerStep !== 'pin-setup' || isSettingPin) return;
     setPinError(null);
     setIsSettingPin(true);
 
     try {
-      if (!pinData.pin) throw new Error('PIN wajib diisi');
-      if (!/^\d{6}$/.test(pinData.pin)) throw new Error('PIN harus 6 digit angka');
-      if (pinData.pin !== pinData.confirmPin) throw new Error('Konfirmasi PIN tidak cocok');
-
-      const simplePins = ['123456', '654321', '111111', '000000', '121212', '696969'];
-      if (simplePins.includes(pinData.pin)) {
-        throw new Error('PIN terlalu mudah ditebak. Gunakan kombinasi angka yang lebih aman.');
-      }
+      const pinValidationError = getRecoveryPinError(pinData.pin, pinData.confirmPin);
+      if (pinValidationError) throw new Error(pinValidationError);
 
       await registerAccount(regFormData, regLogoFile, pinData.pin);
       await refreshMerchant();
@@ -168,23 +143,21 @@ export function useRegisterForm() {
       setRegFormData({ fullName: '', email: '', phone: '', storeName: '', password: '', confirmPassword: '' });
       setRegLogoFile(null);
       setRegLogoPreview(null);
-
-      alert('🎉 Registrasi berhasil!\n\nPIN Pemulihan telah disimpan.\nSilakan login dengan email dan password Anda.\n\n📌 PENTING: Simpan PIN Anda di tempat aman!');
-
       setRegisterStep('form');
       setPinData({ pin: '', confirmPin: '' });
 
+      alert('🎉 Registrasi berhasil!\n\nPIN Pemulihan telah disimpan.\nSilakan login dengan email dan password Anda.\n\n📌 PENTING: Simpan PIN Anda di tempat aman!');
+
       markOnboardingCompleted();
       router.push('/auth/login');
-
     } catch (err) {
-      console.warn('Register warning:', err.message);
       setPinError(err.message);
     } finally {
       setIsSettingPin(false);
     }
   }, [registerStep, isSettingPin, pinData, regFormData, regLogoFile, router, refreshMerchant]);
 
+  // Fungsi: kembali ke tahap 1 tanpa menyimpan apa pun.
   const backToRegisterForm = useCallback(() => {
     if (isSettingPin) return;
     setRegisterStep('form');
@@ -198,17 +171,13 @@ export function useRegisterForm() {
     logoFile: regLogoFile,
     logoPreview: regLogoPreview,
     error: regError,
-
-    // 🔥 BARU — field-level errors & flag
     fieldErrors: regFieldErrors,
     hasFieldErrors,
-
     handleChange: handleRegChange,
     handleFileChange: handleRegFileChange,
     handleSubmit: submitRegister,
-
     pinSetup: {
-      pinData: pinData,
+      pinData,
       error: pinError,
       isSubmitting: isSettingPin,
       handleChange: handlePinChange,

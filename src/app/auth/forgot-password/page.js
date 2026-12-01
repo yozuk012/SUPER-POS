@@ -109,20 +109,11 @@ export default function ForgotPasswordPage() {
           {showPinReset && (
             <div className="space-y-4 rounded-xl bg-white/10 p-4">
               <p className="text-white/90 text-sm leading-relaxed">
-                Masukkan email dan nama lengkap yang sama persis dengan data pendaftaran. Reset hanya disetujui jika keduanya cocok.
+                Reset PIN mandiri hanya bisa dilakukan saat Anda masih login di perangkat ini. Jika sudah keluar, gunakan RESET DEVELOPER / CS atau hubungi CS via WhatsApp untuk verifikasi identitas.
               </p>
 
               <div className="space-y-3">
                 <p className="text-white text-sm font-bold">RESET MANDIRI</p>
-                <input
-                  type="text"
-                  value={resetFullName}
-                  onChange={handleResetFullNameChange}
-                  placeholder="Nama lengkap sesuai akun"
-                  className="w-full px-4 py-3 rounded-xl border-0 bg-white/90 text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-white/70 disabled:opacity-60"
-                  disabled={isLoading}
-                  autoComplete="name"
-                />
                 <input
                   type="password"
                   inputMode="numeric"
@@ -150,7 +141,7 @@ export default function ForgotPasswordPage() {
                 <button
                   type="button"
                   onClick={handleSelfResetPin}
-                  disabled={isLoading || !resetEmail.trim() || !resetFullName.trim() || resetPin.length !== 6 || resetPin !== confirmResetPin}
+                  disabled={isLoading || !resetEmail.trim() || resetPin.length !== 6 || resetPin !== confirmResetPin}
                   className="w-full bg-white/90 text-blue-700 font-bold py-3 px-4 rounded-xl hover:bg-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Reset PIN Saya
@@ -160,6 +151,15 @@ export default function ForgotPasswordPage() {
               {supportResetEnabled && (
                 <div className="space-y-3 border-t border-white/20 pt-4">
                   <p className="text-white text-sm font-bold">RESET DEVELOPER / CS</p>
+                  <input
+                    type="text"
+                    value={resetFullName}
+                    onChange={handleResetFullNameChange}
+                    placeholder="Nama lengkap sesuai akun"
+                    className="w-full px-4 py-3 rounded-xl border-0 bg-white/90 text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-white/70 disabled:opacity-60"
+                    disabled={isLoading}
+                    autoComplete="name"
+                  />
                   <input
                     type="password"
                     value={supportCode}
@@ -452,7 +452,7 @@ export default function ForgotPasswordPage() {
           <div className="pt-4">
             <button
               type="submit"
-              disabled={isLoading || newPassword.length < 6 || newPassword !== confirmPassword}
+              disabled={isLoading || newPassword.length < 8 || newPassword !== confirmPassword}
               className="w-full bg-white text-blue-600 font-bold py-4 px-8 rounded-full shadow-lg hover:bg-gray-50 active:bg-gray-100 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed touch-manipulation"
               style={{ minHeight: '56px' }}
             >

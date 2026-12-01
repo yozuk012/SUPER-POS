@@ -208,7 +208,7 @@ export default function RegisterPage() {
                 value={formData.password}
                 onChange={handleChange}
                 className={inputClass('password')}
-                placeholder="Minimal 6 karakter"
+                placeholder="Minimal 8 karakter"
                 autoComplete="new-password"
                 aria-invalid={!!fieldErrors?.password}
               />
